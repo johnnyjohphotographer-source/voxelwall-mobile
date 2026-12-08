@@ -88,10 +88,10 @@ class VoxelWallpaperService : WallpaperService() {
 
             paint.style = Paint.Style.FILL
             for (i in 0 until 42) {
-                val angle = i * 2.399f + frame * 0.008f
+                val angle = i * 2.399 + frame * 0.008
                 val distance = base * (0.12f + ((i * 37) % 100) / 100f * 0.34f)
-                val x = cx + cos(angle) * distance
-                val y = cy + sin(angle) * distance
+                val x = cx + cos(angle).toFloat() * distance
+                val y = cy + sin(angle).toFloat() * distance
                 val radius = 1.5f + (i % 4)
                 paint.color = if (i % 2 == 0) Color.argb(210, 0, 220, 255)
                     else Color.argb(210, 190, 100, 255)

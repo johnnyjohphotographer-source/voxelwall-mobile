@@ -6,6 +6,10 @@ import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 
 class MusicSessionListener : NotificationListenerService() {
     private val controllers = mutableMapOf<String, MediaController>()
@@ -42,12 +46,36 @@ class MusicSessionListener : NotificationListenerService() {
         prefs.edit().putString("title", title).putString("artist", artist)
             .putLong("duration", duration).putLong("position", controller.playbackState?.position ?: 0L)
             .putString("package", controller.packageName).apply()
-        val bitmap = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: m.getBitmap(MediaMetadata.METADATA_KEY_ART)
-        if (bitmap != null) try { openFileOutput("current_cover.jpg", MODE_PRIVATE).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 88, it) } } catch (_: Exception) {}
         val key = "$artist|$title"
+        val bitmap = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: m.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        if (bitmap != null) {
+            try { openFileOutput("current_cover.jpg", MODE_PRIVATE).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 88, it) } } catch (_: Exception) {}
+            prefs.edit().putString("cover_for", key).apply()
+        } else if (artist.isNotBlank() && prefs.getString("cover_for", "") != key) {
+            prefs.edit().putString("cover_for", key).apply()
+            Thread { fetchArtwork(title, artist) }.start()
+        }
         if (prefs.getString("lyrics_for", "") != key && artist.isNotBlank()) {
             prefs.edit().putString("lyrics_for", key).apply()
             Thread { LyricsCache.fetchAndStore(this, title, artist, duration) }.start()
         }
+    }
+
+    private fun fetchArtwork(title: String, artist: String) {
+        try {
+            val term = URLEncoder.encode("$artist $title", "UTF-8")
+            val api = URL("https://itunes.apple.com/search?term=$term&entity=song&limit=5")
+            val connection = api.openConnection() as HttpURLConnection
+            connection.connectTimeout=7000; connection.readTimeout=7000
+            val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+            connection.disconnect()
+            val results=json.optJSONArray("results") ?: return
+            if(results.length()==0) return
+            val artwork=results.optJSONObject(0)?.optString("artworkUrl100")?.replace("100x100bb","600x600bb") ?: return
+            val imageConnection=URL(artwork).openConnection() as HttpURLConnection
+            imageConnection.connectTimeout=7000; imageConnection.readTimeout=7000
+            val bytes=imageConnection.inputStream.use { it.readBytes() }; imageConnection.disconnect()
+            if(bytes.isNotEmpty()) openFileOutput("current_cover.jpg", MODE_PRIVATE).use { it.write(bytes) }
+        } catch (_: Exception) { }
     }
 }
